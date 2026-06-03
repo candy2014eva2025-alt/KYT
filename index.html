@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>KYT 交易筛查工作台 · 主权级数字货币基础设施</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .chip { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:600; }
+  .row-hover:hover { background:#f8fafc; cursor:pointer; }
+  .pulse-dot { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.4 } }
+  .gauge-bar { height:8px; background:linear-gradient(90deg,#22c55e 0%,#22c55e 30%,#eab308 30%,#eab308 60%,#f97316 60%,#f97316 89%,#ef4444 89%,#ef4444 100%); border-radius:9999px; position:relative; }
+  .gauge-pointer { position:absolute; top:-4px; width:2px; height:16px; background:#111827; }
+  details[open] summary .chev { transform:rotate(90deg); }
+  .chev { transition: transform .15s; }
+  .hop-node { stroke:#cbd5e1; stroke-width:1.5; }
+</style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+
+<!-- Top bar -->
+<header class="bg-slate-900 text-slate-100 px-6 py-3 flex items-center justify-between">
+  <div class="flex items-center gap-3">
+    <div class="w-8 h-8 rounded bg-emerald-500 flex items-center justify-center font-bold text-slate-900">K</div>
+    <div>
+      <div class="font-semibold">KYT 交易筛查工作台</div>
+      <div class="text-xs text-slate-400">国家级清算机构 · 虚拟资产接入监管平台 / MVP</div>
+    </div>
+  </div>
+  <div class="flex items-center gap-4 text-xs">
+    <div class="flex items-center gap-2"><span class="pulse-dot w-2 h-2 rounded-full bg-emerald-400"></span>规则引擎 v0.3 在线</div>
+    <div class="text-slate-400">合规官 · zhang.wei@clearing.cn</div>
+  </div>
+</header>
+
+<!-- Sub bar: chain switcher + global stats -->
+<div class="bg-white border-b border-slate-200 px-6 py-2 flex items-center gap-4 text-xs">
+  <span class="text-slate-500">监控链路：</span>
+  <div class="flex gap-1" id="chainTabs"></div>
+  <div class="ml-auto flex gap-6">
+    <div><span class="text-slate-500">今日筛查</span> <span id="statTotal" class="font-semibold ml-1">—</span></div>
+    <div><span class="text-slate-500">自动放行</span> <span id="statPass" class="font-semibold text-emerald-600 ml-1">—</span></div>
+    <div><span class="text-slate-500">人工复核</span> <span id="statHold" class="font-semibold text-amber-600 ml-1">—</span></div>
+    <div><span class="text-slate-500">已升级 STR</span> <span id="statStr" class="font-semibold text-rose-600 ml-1">—</span></div>
+  </div>
+</div>
+
+<main class="grid grid-cols-12 gap-4 p-4">
+
+  <!-- LEFT: queue -->
+  <aside class="col-span-3 bg-white rounded-lg shadow-sm flex flex-col" style="height:calc(100vh - 120px)">
+    <div class="p-3 border-b">
+      <div class="text-sm font-semibold mb-2">筛查队列</div>
+      <div class="flex gap-1">
+        <input id="searchInput" placeholder="粘贴交易哈希 / 地址 / 客户号"
+               class="mono text-xs flex-1 border border-slate-300 rounded px-2 py-1.5 focus:outline-none focus:border-emerald-500"/>
+        <button onclick="screenNow()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 rounded">筛查</button>
+      </div>
+      <div class="flex gap-1 mt-2 text-xs">
+        <button class="filter-btn px-2 py-0.5 rounded bg-slate-900 text-white" data-f="all">全部</button>
+        <button class="filter-btn px-2 py-0.5 rounded text-slate-600" data-f="REJECT">拒绝</button>
+        <button class="filter-btn px-2 py-0.5 rounded text-slate-600" data-f="ESCALATE">升级</button>
+        <button class="filter-btn px-2 py-0.5 rounded text-slate-600" data-f="HOLD">挂起</button>
+        <button class="filter-btn px-2 py-0.5 rounded text-slate-600" data-f="APPROVE">通过</button>
+      </div>
+    </div>
+    <div id="queueList" class="overflow-y-auto flex-1"></div>
+  </aside>
+
+  <!-- CENTER: detail -->
+  <section class="col-span-6 bg-white rounded-lg shadow-sm overflow-y-auto" style="height:calc(100vh - 120px)">
+    <div id="detail" class="p-5"></div>
+  </section>
+
+  <!-- RIGHT: action + audit -->
+  <aside class="col-span-3 flex flex-col gap-4" style="height:calc(100vh - 120px)">
+    <div class="bg-white rounded-lg shadow-sm p-4">
+      <div class="text-sm font-semibold mb-2">合规决策</div>
+      <div id="actionPanel"></div>
+    </div>
+    <div class="bg-white rounded-lg shadow-sm p-4 flex-1 overflow-y-auto">
+      <div class="text-sm font-semibold mb-2">审计日志</div>
+      <div id="auditLog" class="text-xs space-y-2"></div>
+    </div>
+  </aside>
+</main>
+
+<!-- Toast -->
+<div id="toast" class="fixed bottom-6 right-6 bg-slate-900 text-white text-sm px-4 py-2 rounded-lg shadow-lg hidden"></div>
+
+<script>
+/* =========================================================================
+ * KYT MVP — 单页应用
+ *
+ * 范围说明：
+ *  · 这是合规官在国家级清算基础设施里筛查"单笔虚拟资产交易"的工作台。
+ *  · 不做全链行情/全量监控（那是另一个监控大屏页面），不做案件管理
+ *    （那是 STR 上报之后的跨机构追踪页面）。
+ *  · 公链（BTC/ETH/TRON）与许可链（JPM Coin / Onyx / mBridge）走同一筛查
+ *    管道，但在风险因子与缓释项上区别对待 —— 这是本页面最重要的设计点。
+ * ========================================================================= */
+
+/* ---------- 链 ---------- */
+const CHAINS = [
+  { id: 'all',      name: '全部',      type: '-',   color: 'slate' },
+  { id: 'BTC',      name: 'Bitcoin',   type: '公链', color: 'amber' },
+  { id: 'ETH',      name: 'Ethereum',  type: '公链', color: 'indigo' },
+  { id: 'TRON',     name: 'TRON',      type: '公链', color: 'rose'  },
+  { id: 'JPMCOIN',  name: 'JPM Coin',  type: '许可', color: 'sky'   },
+  { id: 'ONYX',     name: 'Onyx',      type: '许可', color: 'cyan'  },
+  { id: 'MBRIDGE',  name: 'mBridge',   type: '央行', color: 'emerald'},
+];
+
+/* ---------- 风险规则（每条都带权重 + 公链/许可链适用性） ---------- */
+const RULES = [
+  { id: 'SANCTION_DIRECT', label: '对手地址命中制裁名单（OFAC/UN/人行）',
+    weight: 100, severity: 'critical', appliesTo: 'all' },
+  { id: 'SANCTION_1HOP',   label: '与制裁地址 1 跳关联',
+    weight: 60,  severity: 'high',     appliesTo: 'all' },
+  { id: 'MIXER',           label: '与混币器交互（Tornado Cash 等）',
+    weight: 55,  severity: 'high',     appliesTo: 'public' },
+  { id: 'DARKNET',         label: '暗网市场标记地址',
+    weight: 60,  severity: 'high',     appliesTo: 'public' },
+  { id: 'UNHOSTED_HIGH',   label: '非托管钱包 · 大额',
+    weight: 30,  severity: 'medium',   appliesTo: 'public' },
+  { id: 'NO_KYC_EX',       label: '对手交易所无 KYC / 高风险司法管辖',
+    weight: 35,  severity: 'medium',   appliesTo: 'public' },
+  { id: 'CROSS_CHAIN',     label: '跨链桥跳转（混淆资金来源）',
+    weight: 20,  severity: 'low',      appliesTo: 'all' },
+  { id: 'AMOUNT_ANOMALY',  label: '金额异常（客户 z-score > 3）',
+    weight: 25,  severity: 'medium',   appliesTo: 'all' },
+  { id: 'NEW_WALLET',      label: '对手地址新建 < 7 天 且活动稀疏',
+    weight: 15,  severity: 'low',      appliesTo: 'public' },
+  { id: 'VELOCITY',        label: '账户当日笔数 > 阈值',
+    weight: 20,  severity: 'low',      appliesTo: 'all' },
+  { id: 'STRUCT',          label: '疑似拆分（structuring）',
+    weight: 35,  severity: 'medium',   appliesTo: 'all' },
+  /* 缓释项 —— 许可链场景重要 */
+  { id: 'KYC_BOTH_ENDS',   label: '两端均为已 KYC 机构客户',
+    weight: -40, severity: 'mitigator',appliesTo: 'permissioned' },
+  { id: 'WHITELIST_PAIR',  label: '通道在白名单内（机构间结算专线）',
+    weight: -25, severity: 'mitigator',appliesTo: 'permissioned' },
+  { id: 'CB_SUPERVISED',   label: '央行多边平台已实时校验',
+    weight: -50, severity: 'mitigator',appliesTo: 'permissioned' },
+];
+
+/* ---------- 模拟筛查队列 ----------
+ * 真实部署里这条流来自上游：
+ *   (1) 清算前置 —— 客户行→央行清算前的预校验
+ *   (2) 节点订阅 —— 公链全节点 + 许可链监听 webhook
+ *   (3) 客户行 KYT API 主动上送
+ * 这里用静态数据，重点演示判定逻辑与 UX。
+ */
+const TXS = [
+  {
+    id: 'TX-20260603-0001', chain: 'ETH',
+    hash: '0x9b1e…c4a2', from: '0x71c…a18',   to: '0x4e9…8c1',
+    fromLabel: '客户行 ICBC · 私钥客户 #C72831',
+    toLabel:   'Tornado Cash Router',
+    amount: 280, asset: 'ETH', usd: 952_000, ts: '2026-06-03 09:42:18',
+    purpose: 'OTC 提现', client: '上海某进出口公司',
+    hits: ['MIXER','UNHOSTED_HIGH','VELOCITY'],
+    graph: [['客户','0x71c…a18'],['0x71c…a18','0x4e9…8c1 (Tornado)'],['Tornado','??']]
+  },
+  {
+    id: 'TX-20260603-0002', chain: 'TRON',
+    hash: 'a17f…91be', from: 'TUu2…Hkj9', to: 'TLa9…xpQ4',
+    fromLabel: '客户行 BOC · 离岸子账户',
+    toLabel:   'OFAC SDN: Garantex 关联地址',
+    amount: 1_500_000, asset: 'USDT', usd: 1_500_000, ts: '2026-06-03 09:38:02',
+    purpose: '货款支付', client: '深圳跨境电商有限公司',
+    hits: ['SANCTION_DIRECT','NO_KYC_EX','AMOUNT_ANOMALY'],
+    graph: [['客户','TUu2…Hkj9'],['TUu2…Hkj9','TLa9…xpQ4 (SDN)']]
+  },
+  {
+    id: 'TX-20260603-0003', chain: 'JPMCOIN',
+    hash: 'jpm-2026060300031', from: 'CCB-JPMC-NODE-08', to: 'JPM-NODE-NY-02',
+    fromLabel: '建设银行 · 机构客户 #INST-552',
+    toLabel:   'JPMorgan 纽约 · 同业客户',
+    amount: 25_000_000, asset: 'USD', usd: 25_000_000, ts: '2026-06-03 09:30:11',
+    purpose: '同业头寸调剂', client: '建行金融市场部',
+    hits: ['AMOUNT_ANOMALY','KYC_BOTH_ENDS','WHITELIST_PAIR'],
+    graph: [['CCB','JPM']]
+  },
+  {
+    id: 'TX-20260603-0004', chain: 'BTC',
+    hash: '7c2a…bd31', from: 'bc1q…m4u', to: 'bc1q…f7e',
+    fromLabel: '客户行 PSBC · 个人客户',
+    toLabel:   '币安热钱包',
+    amount: 0.42, asset: 'BTC', usd: 28_900, ts: '2026-06-03 09:21:55',
+    purpose: '个人投资', client: '林某 / 杭州',
+    hits: [],
+    graph: [['客户','bc1q…m4u'],['bc1q…m4u','Binance hot']]
+  },
+  {
+    id: 'TX-20260603-0005', chain: 'ETH',
+    hash: '0x33ab…7711', from: '0xab2…001', to: '0x9fe…ccd',
+    fromLabel: '客户行 CMB · 量化基金',
+    toLabel:   '新建合约 · 7 天前部署',
+    amount: 120, asset: 'ETH', usd: 408_000, ts: '2026-06-03 09:15:40',
+    purpose: 'DeFi 收益',  client: '私募基金 X',
+    hits: ['NEW_WALLET','CROSS_CHAIN','UNHOSTED_HIGH'],
+    graph: [['客户','0xab2…001'],['0xab2…001','Hop Bridge'],['Hop Bridge','0x9fe…ccd']]
+  },
+  {
+    id: 'TX-20260603-0006', chain: 'MBRIDGE',
+    hash: 'mb-26060300018', from: 'PBoC-NODE-01', to: 'HKMA-NODE-03',
+    fromLabel: '人民银行（数字人民币）',
+    toLabel:   '香港金管局结算节点',
+    amount: 800_000_000, asset: 'eCNY', usd: 110_000_000, ts: '2026-06-03 08:50:00',
+    purpose: '跨境结算', client: '某央企海外子公司',
+    hits: ['CB_SUPERVISED','KYC_BOTH_ENDS','WHITELIST_PAIR'],
+    graph: [['PBoC','HKMA']]
+  },
+  {
+    id: 'TX-20260603-0007', chain: 'TRON',
+    hash: 'b88e…42f1', from: 'TQa1…uu8', to: '多个收款方',
+    fromLabel: '客户行 CITIC',
+    toLabel:   '17 个地址，单笔 9,800 USDT',
+    amount: 166_600, asset: 'USDT', usd: 166_600, ts: '2026-06-03 08:38:21',
+    purpose: '工资发放', client: '某科技公司',
+    hits: ['STRUCT','VELOCITY','NO_KYC_EX'],
+    graph: [['客户','TQa1…uu8'],['TQa1…uu8','×17 地址']]
+  },
+  {
+    id: 'TX-20260603-0008', chain: 'ONYX',
+    hash: 'onyx-26060300055', from: 'ONYX-CN-12', to: 'ONYX-SG-04',
+    fromLabel: '工商银行新加坡分行',
+    toLabel:   '渣打新加坡',
+    amount: 4_800_000, asset: 'USD', usd: 4_800_000, ts: '2026-06-03 08:12:09',
+    purpose: '同业拆借', client: '工行新加坡',
+    hits: ['KYC_BOTH_ENDS','WHITELIST_PAIR'],
+    graph: [['ICBC SG','SCB SG']]
+  },
+];
+
+/* ---------- 状态 ---------- */
+const state = { chain:'all', filter:'all', selected: TXS[0].id, audit: [] };
+
+/* ---------- 工具：根据 hits 推风险分 + 判定 ---------- */
+function evaluate(tx) {
+  const isPermissioned = ['JPMCOIN','ONYX','MBRIDGE'].includes(tx.chain);
+  let score = 0;
+  const triggered = [];
+  tx.hits.forEach(h => {
+    const r = RULES.find(x => x.id === h);
+    if (!r) return;
+    score += r.weight;
+    triggered.push(r);
+  });
+  score = Math.max(0, Math.min(100, score));
+  let verdict, color;
+  if (score >= 90)      { verdict='REJECT';   color='rose';    }
+  else if (score >= 61) { verdict='ESCALATE'; color='orange';  }
+  else if (score >= 31) { verdict='HOLD';     color='amber';   }
+  else                  { verdict='APPROVE';  color='emerald'; }
+  return { score, verdict, color, triggered, isPermissioned };
+}
+
+const VERDICT_CN = { REJECT:'拒绝并报送 STR', ESCALATE:'升级至 FIU', HOLD:'人工复核', APPROVE:'自动放行' };
+const SEV_COLOR = { critical:'rose', high:'orange', medium:'amber', low:'slate', mitigator:'emerald' };
+
+/* ---------- 渲染：链 tab ---------- */
+function renderChainTabs() {
+  document.getElementById('chainTabs').innerHTML = CHAINS.map(c => {
+    const active = state.chain === c.id;
+    return `<button onclick="setChain('${c.id}')"
+      class="px-2 py-1 rounded ${active?'bg-slate-900 text-white':'text-slate-600 hover:bg-slate-100'}">
+      ${c.name}${c.type !== '-' ? `<span class="text-[10px] opacity-60 ml-1">${c.type}</span>`:''}</button>`;
+  }).join('');
+}
+function setChain(c) { state.chain = c; renderChainTabs(); renderQueue(); }
+
+/* ---------- 渲染：队列 ---------- */
+function renderQueue() {
+  const list = TXS.filter(t => {
+    if (state.chain !== 'all' && t.chain !== state.chain) return false;
+    if (state.filter !== 'all' && evaluate(t).verdict !== state.filter) return false;
+    return true;
+  });
+  document.getElementById('queueList').innerHTML = list.map(t => {
+    const ev = evaluate(t);
+    const sel = state.selected === t.id;
+    return `<div class="row-hover px-3 py-2 border-b border-slate-100 ${sel?'bg-emerald-50 border-l-4 border-l-emerald-500':''}"
+              onclick="select('${t.id}')">
+      <div class="flex items-center justify-between">
+        <div class="mono text-xs text-slate-600">${t.id}</div>
+        <span class="chip bg-${ev.color}-100 text-${ev.color}-700">${ev.score}</span>
+      </div>
+      <div class="text-xs mt-1 font-medium">${t.fromLabel}</div>
+      <div class="text-xs text-slate-500">→ ${t.toLabel}</div>
+      <div class="flex items-center justify-between mt-1">
+        <span class="text-[11px] text-slate-400">${t.chain} · ${t.asset} ${t.amount.toLocaleString()}</span>
+        <span class="text-[11px] text-slate-400">${t.ts.slice(11)}</span>
+      </div>
+    </div>`;
+  }).join('') || `<div class="text-center text-xs text-slate-400 p-6">无匹配交易</div>`;
+}
+
+/* ---------- 渲染：详情 + 决策 ---------- */
+function renderDetail() {
+  const tx = TXS.find(x => x.id === state.selected);
+  if (!tx) return;
+  const ev = evaluate(tx);
+  const ch = CHAINS.find(c => c.id === tx.chain);
+
+  document.getElementById('detail').innerHTML = `
+    <!-- Verdict banner -->
+    <div class="rounded-lg p-4 bg-${ev.color}-50 border border-${ev.color}-200 flex items-center justify-between">
+      <div>
+        <div class="text-xs text-${ev.color}-700 font-semibold tracking-wider">系统建议</div>
+        <div class="text-2xl font-bold text-${ev.color}-700 mt-0.5">${VERDICT_CN[ev.verdict]}</div>
+        <div class="text-xs text-slate-600 mt-1">综合风险分基于规则引擎 v0.3，最终决策以合规官签字为准</div>
+      </div>
+      <div class="text-right">
+        <div class="text-5xl font-bold text-${ev.color}-700 mono">${ev.score}</div>
+        <div class="text-xs text-slate-500 mt-1">/ 100 风险分</div>
+      </div>
+    </div>
+
+    <div class="gauge-bar mt-3">
+      <div class="gauge-pointer" style="left:${ev.score}%"></div>
+    </div>
+    <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+      <span>0 放行</span><span>31 复核</span><span>61 升级</span><span>90 拒绝</span>
+    </div>
+
+    <!-- Tx summary -->
+    <div class="grid grid-cols-2 gap-4 mt-5 text-sm">
+      <div>
+        <div class="text-xs text-slate-500">交易哈希</div>
+        <div class="mono text-xs">${tx.hash}</div>
+      </div>
+      <div>
+        <div class="text-xs text-slate-500">链 / 类型</div>
+        <div><span class="chip bg-${ch.color}-100 text-${ch.color}-700">${ch.name}</span>
+             <span class="text-xs text-slate-500 ml-1">${ch.type === '-' ? '' : ch.type}链</span></div>
+      </div>
+      <div>
+        <div class="text-xs text-slate-500">付款方</div>
+        <div>${tx.fromLabel}</div>
+        <div class="mono text-[11px] text-slate-500">${tx.from}</div>
+      </div>
+      <div>
+        <div class="text-xs text-slate-500">收款方</div>
+        <div>${tx.toLabel}</div>
+        <div class="mono text-[11px] text-slate-500">${tx.to}</div>
+      </div>
+      <div>
+        <div class="text-xs text-slate-500">金额</div>
+        <div class="text-lg font-semibold">${tx.amount.toLocaleString()} ${tx.asset}
+          <span class="text-xs text-slate-500 font-normal">≈ US$ ${tx.usd.toLocaleString()}</span></div>
+      </div>
+      <div>
+        <div class="text-xs text-slate-500">报送用途 / 客户</div>
+        <div>${tx.purpose}</div>
+        <div class="text-xs text-slate-500">${tx.client}</div>
+      </div>
+    </div>
+
+    <!-- 链路类型差异说明（这是本 MVP 的核心设计点之一） -->
+    <details class="mt-5" open>
+      <summary class="cursor-pointer text-sm font-semibold flex items-center gap-2">
+        <span class="chev">▶</span> 公链 vs 许可链 · 本笔的可见信息差异
+      </summary>
+      <div class="mt-2 grid grid-cols-2 gap-3 text-xs">
+        <div class="border rounded p-3 ${ev.isPermissioned?'opacity-40':''}">
+          <div class="font-semibold text-slate-700 mb-1">公链视角</div>
+          <div class="text-slate-600">仅地址级身份，需依靠地址聚类与标签库（Chainalysis/TRM/内建）。引入 mixer / cross-chain 等结构化风险。</div>
+        </div>
+        <div class="border rounded p-3 ${!ev.isPermissioned?'opacity-40':''}">
+          <div class="font-semibold text-slate-700 mb-1">许可链视角</div>
+          <div class="text-slate-600">两端身份在链层可信（节点 = 持牌机构）。重点不在地址画像，而在<b>授信通道、限额、用途真实性</b>。结构性风险大幅缓释。</div>
+        </div>
+      </div>
+    </details>
+
+    <!-- 触发规则 -->
+    <div class="mt-5">
+      <div class="text-sm font-semibold mb-2">触发规则 (${ev.triggered.length})</div>
+      <div class="space-y-1.5">
+        ${ev.triggered.map(r => `
+          <div class="flex items-center justify-between border-l-4 border-${SEV_COLOR[r.severity]}-400 bg-${SEV_COLOR[r.severity]}-50 px-3 py-2 rounded">
+            <div>
+              <div class="text-sm">${r.label}</div>
+              <div class="text-[11px] text-slate-500 mono">${r.id} · ${r.severity}</div>
+            </div>
+            <div class="mono text-sm font-semibold ${r.weight<0?'text-emerald-600':'text-slate-700'}">${r.weight>0?'+':''}${r.weight}</div>
+          </div>
+        `).join('') || '<div class="text-xs text-slate-400">无规则命中</div>'}
+      </div>
+    </div>
+
+    <!-- 资金路径迷你图 -->
+    <div class="mt-5">
+      <div class="text-sm font-semibold mb-2">资金路径（最近 3 跳）</div>
+      ${renderGraph(tx.graph)}
+    </div>
+
+    <!-- 一键深挖入口（指向下游页面，不在本 MVP 实现） -->
+    <div class="mt-5 flex gap-2 text-xs">
+      <button class="border border-slate-300 px-3 py-1.5 rounded hover:bg-slate-50" onclick="toast('跳转到跨机构追踪页（未在此 MVP 实现）')">→ 跨机构资金追踪</button>
+      <button class="border border-slate-300 px-3 py-1.5 rounded hover:bg-slate-50" onclick="toast('打开客户画像（未在此 MVP 实现）')">→ 客户 360</button>
+      <button class="border border-slate-300 px-3 py-1.5 rounded hover:bg-slate-50" onclick="toast('调用上链原始数据（未在此 MVP 实现）')">→ 链上原始数据</button>
+    </div>
+  `;
+
+  /* 决策面板 */
+  document.getElementById('actionPanel').innerHTML = `
+    <div class="text-xs text-slate-500 mb-2">系统建议：<b class="text-${ev.color}-700">${VERDICT_CN[ev.verdict]}</b></div>
+    <textarea id="reason" placeholder="决策备注（必填）…"
+      class="w-full text-xs border border-slate-300 rounded p-2 h-20 focus:outline-none focus:border-emerald-500"></textarea>
+    <div class="grid grid-cols-2 gap-2 mt-2">
+      <button class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs py-1.5 rounded" onclick="decide('${tx.id}','APPROVE')">放行</button>
+      <button class="bg-amber-500 hover:bg-amber-600 text-white text-xs py-1.5 rounded" onclick="decide('${tx.id}','HOLD')">挂起</button>
+      <button class="bg-orange-600 hover:bg-orange-700 text-white text-xs py-1.5 rounded" onclick="decide('${tx.id}','ESCALATE')">升级 FIU</button>
+      <button class="bg-rose-600 hover:bg-rose-700 text-white text-xs py-1.5 rounded" onclick="decide('${tx.id}','REJECT')">拒绝 + STR</button>
+    </div>
+    <div class="text-[10px] text-slate-400 mt-2">所有决策动作经数字签名后写入审计链，不可篡改。</div>
+  `;
+}
+
+function renderGraph(g) {
+  const nodes = Array.from(new Set(g.flat()));
+  const w = 480, h = 70, gap = w / (nodes.length + 1);
+  const ns = nodes.map((n,i) => ({ n, x: (i+1)*gap, y: 35 }));
+  const idx = Object.fromEntries(ns.map(o => [o.n, o]));
+  return `<svg viewBox="0 0 ${w} ${h}" class="w-full bg-slate-50 rounded border">
+    ${g.map(([a,b]) => `<line x1="${idx[a].x}" y1="${idx[a].y}" x2="${idx[b].x}" y2="${idx[b].y}" class="hop-node"/>`).join('')}
+    ${ns.map(o => `<g>
+        <circle cx="${o.x}" cy="${o.y}" r="6" fill="#10b981"/>
+        <text x="${o.x}" y="${o.y+22}" font-size="9" text-anchor="middle" fill="#475569">${o.n}</text>
+      </g>`).join('')}
+  </svg>`;
+}
+
+/* ---------- 决策动作 ---------- */
+function decide(txId, action) {
+  const reason = document.getElementById('reason').value.trim();
+  if (!reason) { toast('请填写决策备注'); return; }
+  const tx = TXS.find(x => x.id === txId);
+  const ev = evaluate(tx);
+  const entry = {
+    id: 'AUD-' + Date.now().toString(36).toUpperCase(),
+    ts: new Date().toLocaleString('zh-CN'),
+    tx: txId,
+    action,
+    actor: 'zhang.wei',
+    score: ev.score,
+    reason,
+    matched: action === ev.verdict,
+  };
+  state.audit.unshift(entry);
+  renderAudit();
+  recalcStats();
+  toast(`已记录 ${VERDICT_CN[action]} · ${txId}`);
+}
+
+function renderAudit() {
+  const html = state.audit.map(a => `
+    <div class="border-l-2 ${a.action==='REJECT'?'border-rose-500':a.action==='ESCALATE'?'border-orange-500':a.action==='HOLD'?'border-amber-500':'border-emerald-500'} pl-2 py-1">
+      <div class="flex justify-between">
+        <span class="font-semibold">${VERDICT_CN[a.action]}</span>
+        <span class="text-slate-400 mono text-[10px]">${a.id}</span>
+      </div>
+      <div class="text-slate-600">${a.tx} · 分 ${a.score}${a.matched?'':' · <span class="text-rose-600">偏离建议</span>'}</div>
+      <div class="text-slate-500">${a.reason}</div>
+      <div class="text-slate-400 text-[10px]">${a.ts} · ${a.actor}</div>
+    </div>
+  `).join('') || '<div class="text-slate-400">尚无审计记录</div>';
+  document.getElementById('auditLog').innerHTML = html;
+}
+
+/* ---------- 顶部统计 ---------- */
+function recalcStats() {
+  const total = TXS.length + state.audit.length;
+  let pass = 0, hold = 0, str = 0;
+  TXS.forEach(t => {
+    const v = evaluate(t).verdict;
+    if (v === 'APPROVE') pass++;
+    else if (v === 'HOLD') hold++;
+    else str++;
+  });
+  state.audit.forEach(a => {
+    if (a.action === 'APPROVE') pass++;
+    else if (a.action === 'HOLD') hold++;
+    else if (a.action === 'REJECT' || a.action === 'ESCALATE') str++;
+  });
+  document.getElementById('statTotal').textContent = total;
+  document.getElementById('statPass').textContent  = pass;
+  document.getElementById('statHold').textContent  = hold;
+  document.getElementById('statStr').textContent   = str;
+}
+
+/* ---------- 杂项 ---------- */
+function select(id) { state.selected = id; renderQueue(); renderDetail(); }
+function screenNow() {
+  const v = document.getElementById('searchInput').value.trim();
+  if (!v) { toast('粘贴交易哈希或地址'); return; }
+  toast('已加入筛查队列 · 调用规则引擎中…');
+  /* 真实部署：POST /screening { input } -> 返回新 TX 对象 */
+}
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.remove('hidden');
+  clearTimeout(window._t); window._t = setTimeout(() => el.classList.add('hidden'), 2200);
+}
+
+/* ---------- 过滤按钮 ---------- */
+document.querySelectorAll('.filter-btn').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.filter-btn').forEach(x => {
+      x.classList.remove('bg-slate-900','text-white'); x.classList.add('text-slate-600');
+    });
+    b.classList.add('bg-slate-900','text-white'); b.classList.remove('text-slate-600');
+    state.filter = b.dataset.f; renderQueue();
+  };
+});
+
+/* ---------- 启动 ---------- */
+renderChainTabs(); renderQueue(); renderDetail(); renderAudit(); recalcStats();
+</script>
+</body>
+</html>
